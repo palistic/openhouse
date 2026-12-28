@@ -63,6 +63,54 @@ std::string Narrow(const wchar_t* w) {
   return s;
 }
 
+/*
+ * Optional aliases for Watchman wireless device serials. Doorman has its own
+ * identity path and is deliberately not passed through this mapping.
+ *
+ * Set LH_WATCHMAN_SERIAL_MAP to comma/semicolon-separated pairs:
+ *   FF67DD43=FF7B1945
+ * Values may also be written with the LHR- prefix.
+ */
+std::string WatchmanDeviceSerial(uint32_t serial) {
+  char raw[9];
+  std::snprintf(raw, sizeof(raw), "%08X", serial);
+  const std::string original(raw);
+  const char* setting = std::getenv("LH_WATCHMAN_SERIAL_MAP");
+  if (!setting || !*setting) return "LHR-" + original;
+
+  auto normalize = [](std::string value) {
+    const auto first = value.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return std::string();
+    const auto last = value.find_last_not_of(" \t\r\n");
+    value = value.substr(first, last - first + 1);
+    std::transform(value.begin(), value.end(), value.begin(),
+                   [](unsigned char c) { return char(std::toupper(c)); });
+    if (value.rfind("LHR-", 0) == 0) value.erase(0, 4);
+    return value;
+  };
+  auto valid = [](const std::string& value) {
+    return value.size() == 8 &&
+           std::all_of(value.begin(), value.end(),
+                       [](unsigned char c) { return std::isxdigit(c) != 0; });
+  };
+
+  const std::string mappings(setting);
+  for (size_t start = 0; start < mappings.size();) {
+    size_t end = mappings.find_first_of(",;", start);
+    if (end == std::string::npos) end = mappings.size();
+    const std::string entry = mappings.substr(start, end - start);
+    const size_t equals = entry.find('=');
+    if (equals != std::string::npos) {
+      const std::string from = normalize(entry.substr(0, equals));
+      const std::string to = normalize(entry.substr(equals + 1));
+      if (valid(from) && valid(to) && from == original)
+        return "LHR-" + to;
+    }
+    start = end + 1;
+  }
+  return "LHR-" + original;
+}
+
 // Which endpoint kind a (pid, interface) pair is. Wired HMD/tracker: iface 0 = IMU,
 // iface 1 = optical (verified on Index HMD 28de:2000, see ai/driver/usb_protocol.md).
 bool Classify(uint16_t pid, int iface, EndpointKind& kind) {
@@ -219,10 +267,10 @@ int UsbTransport::OtherDeviceConnected(const std::string& path, const std::strin
   const bool ok = QueryDeviceInfo(h, &di, 2) && di.serial != 0;
   hid_close(h);
   if (!ok) return -1;
-  char sn[16];
-  snprintf(sn, sizeof sn, "LHR-%08X", di.serial);
+  const std::string sn = WatchmanDeviceSerial(di.serial);
   if (serial == sn) return 0;
-  Log(LogLevel::Info, "%s: receiver %s now has %s; reopening it to set that device up\n", serial.c_str(), receiver.c_str(), sn);
+  Log(LogLevel::Info, "%s: receiver %s now has %s; reopening it to set that device up\n",
+      serial.c_str(), receiver.c_str(), sn.c_str());
   return 1;
 }
 
@@ -326,10 +374,8 @@ UsbTransport::OpenResult UsbTransport::OpenEndpoint(const HidEntry& entry, Open*
   }
   o.info.ep = nextEp_++;
   if (haveInfo && di.serial != 0) {
-    char sn[16];
-    snprintf(sn, sizeof sn, "LHR-%08X", di.serial);
     o.receiver = o.info.serial;
-    o.info.serial = sn;  // device id = tracked device serial, not the dongle's
+    o.info.serial = WatchmanDeviceSerial(di.serial);  // device id = tracked device serial, not the dongle's
     SetReceiver(o, sn);
   }
   CompleteSetup(o, haveInfo && di.supportsVersioning);
@@ -1056,10 +1102,9 @@ void UsbTransport::ProbeMain() {
       KeepAlive(o);
       DeviceInfo di;
       if (!QueryDeviceInfo(o.dev, &di, 2) || di.serial == 0) { ++i; continue; }
-      char sn[16];
-      snprintf(sn, sizeof sn, "LHR-%08X", di.serial);
+      const std::string sn = WatchmanDeviceSerial(di.serial);
       o.info.serial = sn;
-      Log(LogLevel::Info, "%s: connected to receiver %s\n", sn, o.receiver.c_str());
+      Log(LogLevel::Info, "%s: connected to receiver %s\n", sn.c_str(), o.receiver.c_str());
       SetReceiver(o, sn);
       o.info.ep = nextEp_++;
       CompleteSetup(o, di.supportsVersioning);
