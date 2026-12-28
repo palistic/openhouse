@@ -230,3 +230,15 @@ A dongle doesn't need to be restored, it's a separate board. To use it for somet
 - **My devices don't connect to the Doorman dongle**: make sure the devices are flashed with Doorman firmware too, not only the dongle ([Flashing your devices](#flashing-your-devices)), and that they're paired to it ([Pairing](#pairing))
 - **A device doesn't connect after an update**: plug it in with a cable and flash it with **Wired**
 - **SteamVR's pairing menu doesn't find the device**: make sure the openhouse driver is installed. Pairing through SteamVR only works with it
+
+## Watchman serial aliases
+
+When mixing Watchman and Doorman, a Watchman radio can occasionally report a serial that collides with a Doorman device ID. openhouse can give the Watchman-side identity a local alias without changing either device's firmware.
+
+Set `LH_WATCHMAN_SERIAL_MAP` before starting openhouse. Use comma- or semicolon-separated `source=alias` pairs, with eight hexadecimal digits (the `LHR-` prefix is optional). For example:
+
+```sh
+LH_WATCHMAN_SERIAL_MAP=FF67DD43=FF7B1945 openhouse
+```
+
+This changes only the ID openhouse assigns to Watchman wireless devices. It does not change the controller's hardware serial or Doorman identities. Choose an alias that is not used by any other device. The setting must be present whenever openhouse starts.
